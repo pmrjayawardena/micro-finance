@@ -1,0 +1,22 @@
+'use client';
+import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { opts, useBranches } from '@/components/people-forms';
+import { useCan, useMe } from '@/components/shell';
+import { Area, Confirm, Dialog, FormError, Head, Loaded, Pager, SearchSelect, Select, Sheet, Status, Table, Text, useApi, useSubmit, useToast } from '@/components/ui';
+import { useI18n } from '@/i18n';
+import type { Key } from '@/i18n/messages';
+import { api, type Page, qs } from '@/lib/api';
+import { today } from '@/lib/format';
+const TOPICS = ['staff_conduct', 'payment', 'fees', 'agreement', 'privacy', 'other'];
+export default function Complaints() {
+  const { t, f } = useI18n(), boss = useCan()('complaints.resolve'), qc = useQueryClient(), [add, setAdd] = useState(false), [one, setOne] = useState<any>(null), [status, setStatus] = useState(''), [page, setPage] = useState(1);
+  return <><Head title={t('nav.complaints')} sub={t('cp.sub')}><button className="btn primary" onClick={() => setAdd(true)}>{t('cp.add')}</button></Head>{!boss && <div className="note">{t('cp.private')}</div>}
+    <div className="filters"><Select label={t('f.status')} blank={t('all')} value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={opts(t, 'st', ['open', 'resolved'])} /></div>
+    <Sheet flush><Loaded q={useApi<Page>(`/complaints${qs({ status, page })}`)}>{(d) => <><Table<any> rows={d.items} empty={t('cp.none')} columns={[{ head: t('cp.received'), cell: (c) => <>{f.date(c.receivedOn)}<br /><span className="soft small">{c.code}</span></> }, { head: t('cp.who'), cell: (c) => <><strong>{c.complainant}</strong><br /><span className="soft small">{c.phone ?? c.branchName}</span></> }, { head: t('cp.topic'), cell: (c) => t(`topic.${c.topic}` as Key) }, { head: t('cp.what'), cell: (c) => <span className="long">{c.details}{c.resolution && <><br /><span className="soft small">{t('cp.how')}: {c.resolution} ({f.date(c.resolvedOn)})</span></>}</span> }, { head: t('f.status'), cell: (c) => <Status value={c.status} tone={c.status === 'open' ? 'wait' : 'good'} /> }, ...(boss ? [{ head: '', num: true, cell: (c: any) => c.status === 'open' && <button className="btn" onClick={() => setOne(c)}>{t('cp.resolve')}</button> }] : [])]} /><Pager page={d} set={setPage} /></>}</Loaded></Sheet>
+    {add && <Add onClose={() => setAdd(false)} />}{one && <Confirm title={t('cp.resolve')} text={one.details} reason={t('cp.how')} action={t('cp.resolve')} onClose={() => setOne(null)} onRun={async (resolution) => { await api(`/complaints/${one.id}/resolve`, { body: { resolution } }); await qc.invalidateQueries(); setOne(null); }} />}</>;
+}
+function Add({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n(), me = useMe(), s = useSubmit(), qc = useQueryClient(), toast = useToast(), branches = useBranches(), [client, setClient] = useState<any>(null), [v, set] = useState({ branchId: String(me.branchId ?? ''), complainant: '', phone: '', receivedOn: today(), topic: 'staff_conduct', details: '' }), up = (k: string) => (x: string) => set((o) => ({ ...o, [k]: x }));
+  return <Dialog title={t('cp.add')} onClose={onClose}><form style={{ display: 'grid', gap: 16 }} onSubmit={(e) => { e.preventDefault(); s.run(async () => { await api('/complaints', { body: { ...v, branchId: Number(v.branchId), clientId: client?.id ?? null } }); await qc.invalidateQueries(); toast(t('saved')); onClose(); }); }}><SearchSelect label={t('f.client')} value={client} onPick={(c) => { setClient(c); if (c) set((o) => ({ ...o, complainant: c.name, phone: c.phone, branchId: String(c.branchId) })); }} path={(q) => `/clients${qs({ q, pageSize: 8 })}`} render={(c) => `${c.name}, ${c.nic}`} /><Text label={t('cp.who')} required error={s.fields.complainant} value={v.complainant} onChange={up('complainant')} /><Text label={t('f.phone')} type="tel" error={s.fields.phone} value={v.phone} onChange={up('phone')} />{!me.branchId && <Select label={t('f.branch')} required blank={t('choose')} value={v.branchId} onChange={up('branchId')} options={branches.map((b) => [b.id, b.name])} />}<Text label={t('cp.received')} type="date" max={today()} required value={v.receivedOn} onChange={up('receivedOn')} /><Select label={t('cp.topic')} value={v.topic} onChange={up('topic')} options={opts(t, 'topic', TOPICS)} /><Area label={t('cp.what')} required value={v.details} onChange={up('details')} /><FormError text={s.error} /><footer><button className="btn primary" disabled={s.busy}>{t('cp.add')}</button></footer></form></Dialog>;
+}

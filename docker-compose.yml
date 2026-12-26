@@ -1,0 +1,35 @@
+# Production: PostgreSQL, API, web app, and Caddy for automatic HTTPS. Only Caddy is reachable from outside.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: microfinance
+      POSTGRES_USER: microfinance
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U microfinance"], interval: 10s, timeout: 5s, retries: 5 }
+  api:
+    build: { context: ., target: api }
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://microfinance:${POSTGRES_PASSWORD}@db:5432/microfinance
+      SECURE_COOKIES: "true"
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      SMS_PROVIDER: ${SMS_PROVIDER:-}
+      SMS_USER_ID: ${SMS_USER_ID:-}
+      SMS_API_KEY: ${SMS_API_KEY:-}
+      SMS_SENDER_ID: ${SMS_SENDER_ID:-}
+    depends_on: { db: { condition: service_healthy } }
+  web:
+    build: { context: ., target: web }
+    restart: unless-stopped
+    depends_on: { api: { condition: service_healthy } }
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${DOMAIN:?set DOMAIN in .env} --to web:3000
+    volumes: [caddy:/data]
+    depends_on: [web]
+volumes: { db: {}, caddy: {} }

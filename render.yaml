@@ -1,0 +1,24 @@
+# A free demo on Render, with the database on Neon. For trying the app out, not for real borrowers.
+services:
+  - type: web
+    runtime: node
+    name: microfinance-demo
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node scripts/start.mjs --online
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DEMO_DATA
+        value: "true"
+      # Render asks for these two when you create the service.
+      - key: DATABASE_URL
+        sync: false
+      - key: DEMO_PASSWORD
+        sync: false

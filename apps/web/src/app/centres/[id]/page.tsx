@@ -1,0 +1,25 @@
+'use client';
+import { useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useState } from 'react';
+import { AddMember } from '@/components/add-member';
+import { centreStatus } from '@/components/people-forms';
+import { useCan } from '@/components/shell';
+import { Chart, Confirm, Facts, Figures, Head, Loaded, Person, Sheet, Status, Table, useApi, useToast } from '@/components/ui';
+import { useI18n } from '@/i18n';
+import type { Key } from '@/i18n/messages';
+import { api, qs } from '@/lib/api';
+
+export default function Centre() {
+  const { id } = useParams(), { t, f } = useI18n(), can = useCan(), qc = useQueryClient(), toast = useToast(), [modal, setModal] = useState<'add' | any>(null), meetings = useApi(`/meetings${qs({ centreId: id, pageSize: 8 })}`);
+  const done = async () => { await qc.invalidateQueries(); setModal(null); toast(t('saved')); };
+  return <Loaded q={useApi(`/centres/${id}`)}>{(c) => { const edit = can('centres.write', 'clients.write'), s = c.snapshot; return <><Head title={c.name} sub={<>{c.code}, {c.branchName} <Status value={centreStatus(c)} /></>}>{can('centres.write') && <Link className="btn" href={`/centres/${id}/edit`}>{t('edit')}</Link>}{can('meetings.write') && <Link className="btn primary" href={`/meetings/new?centre=${id}`}>{t('meeting.add')}</Link>}</Head>
+    <Figures items={[{ label: t('members'), value: c.members }, { label: t('rep.active_loans'), value: c.activeLoans }, { label: t('outstanding_principal'), value: f.money(c.outstanding) }, { label: t('centre.paid_out'), value: f.money(c.disbursed) }, { label: t('centre.collected'), value: f.money(c.collectedEver) }, { label: t('repayment_rate'), value: f.pct(c.repaymentRate) }]} />{c.suspended && c.isActive && <div className="note">{t('centre.suspended_hint')}</div>}
+    <div className="cols"><Sheet title={t('details')}><Facts items={[[t('f.officer'), c.officerName], [t('centre.backup'), c.backupOfficerName], [t('centre.meets'), `${t(`day.${c.meetingDay}` as Key)}, ${c.meetingTime}`], [t('centre.frequency'), t(`freq.${c.meetingFrequency}` as Key)], [t('centre.length'), c.meetingMinutes], [t('f.venue'), c.venue], [t('f.description'), c.description], [t('gps.venue'), c.latitude !== null && <a key="m" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${c.latitude},${c.longitude}`}>{t('gps.map')}</a>]]} /></Sheet>
+      <Sheet flush title={t('nav.meetings')}><Loaded q={meetings}>{(m) => <Table<any> rows={m.items} href={(x) => `/meetings/${x.id}`} empty={t('meeting.empty')} columns={[{ head: t('f.date'), cell: (x) => f.date(x.heldOn) }, { head: t('attendance'), num: true, cell: (x) => (x.expected ? `${x.attended} / ${x.expected}` : '–') }, { head: t('collected'), num: true, cell: (x) => (x.status === 'completed' ? f.money(x.collected) : '–') }, { head: t('f.status'), cell: (x) => <Status value={x.status} /> }]} />}</Loaded></Sheet></div>
+    <Sheet flush title={t('members')} actions={edit && <button className="btn" onClick={() => setModal('add')}>{t('member.add')}</button>}><Table<any> rows={c.memberList} href={(m) => `/clients/${m.id}`} empty={t('centre.no_members')} columns={[{ head: t('f.name'), cell: (m) => <Person name={m.name} /> }, { head: t('f.client_no'), cell: (m) => m.code }, { head: t('f.phone'), cell: (m) => m.phone }, { head: t('f.group'), cell: (m) => m.groupName ?? '–' }, ...(edit ? [{ head: '', num: true, cell: (m: any) => <button className="btn quiet" onClick={() => setModal(m)}>{t('remove')}</button> }] : [])]} /></Sheet>
+    {s && <Sheet title={t('centre.snapshot', { date: f.date(s.reportOn) })}><Facts items={([['opening', s.openingBalance], ['closing', s.closingBalance], ['collection', s.collectionTotal], ['small', s.disbursedSmall], ['large', s.disbursedLarge], ['with_interest', s.withInterest], ['wo_outstanding', s.writeOffOutstanding], ['wo_loan', s.writeOffLoan], ['excess', s.excessCollection]] as const).map(([k, v]) => [t(`snap.${k}`), f.money(v)] as [string, React.ReactNode]).concat([[t('snap.rate'), f.pct(s.disbursedSmall + s.disbursedLarge ? (s.collectionTotal / (s.disbursedSmall + s.disbursedLarge)) * 100 : null)]])} />{Object.keys(s.daily).length > 0 && <div style={{ marginTop: 20 }}><Chart label={t('snap.daily')} format={f.compact} series={[{ name: t('snap.daily'), color: 'var(--leaf)' }]} data={Array.from({ length: 31 }, (_, i) => ({ label: String(i + 1), values: [s.daily[i + 1] ?? 0] }))} /></div>}</Sheet>}
+    {modal === 'add' && <AddMember path={`/clients${qs({ branchId: c.branchId, status: 'active', ungrouped: true, pageSize: 500 })}`} post={`/centres/${id}/members`} onClose={() => setModal(null)} onDone={done} />}
+    {modal?.name && <Confirm title={t('member.remove')} text={t('member.remove_text', { name: modal.name, from: c.name })} action={t('remove')} danger onClose={() => setModal(null)} onRun={async () => { await api(`/centres/${id}/members/${modal.id}`, { method: 'DELETE' }); await done(); }} />}</>; }}</Loaded>;
+}
