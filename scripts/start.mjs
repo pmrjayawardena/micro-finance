@@ -20,7 +20,8 @@ const demo = process.argv.includes('--demo') || (online && process.env.DEMO_DATA
 const webPort = process.env.WEB_PORT || '3000', apiPort = process.env.API_PORT || '4000', url = `http://localhost:${webPort}`;
 
 const free = (port) => new Promise((ok) => { const s = createServer(); s.once('error', () => ok(false)); s.listen(Number(port), () => s.close(() => ok(true))); });
-for (const p of [webPort, apiPort]) if (!(await free(p))) { console.error(`\nPort ${p} is already in use. Close the other program using it (it may be another copy of this app) and try again.\n`); process.exit(1); }
+// A host sends visitors as soon as the web port opens, so online it must stay shut until everything is ready.
+for (const p of online ? [apiPort] : [webPort, apiPort]) if (!(await free(p))) { console.error(`\nPort ${p} is already in use. Close the other program using it (it may be another copy of this app) and try again.\n`); process.exit(1); }
 
 const run = (cmd, args, cwd) => { const r = spawnSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' }); if (r.status !== 0) process.exit(r.status ?? 1); };
 
@@ -41,14 +42,15 @@ if (demo) run(process.execPath, ['dist/cli/seed-demo.js', '--if-empty'], join(ro
 const next = join(root, 'node_modules/next/dist/bin/next');
 // Free servers have 512 MB for both parts together.
 const env = online ? { ...process.env, NODE_OPTIONS: '--max-old-space-size=128 --max-semi-space-size=2', MALLOC_ARENA_MAX: '2', UV_THREADPOOL_SIZE: '2' } : process.env;
-const children = [
-  spawn(process.execPath, ['dist/main.js'], { cwd: join(root, 'apps/api'), stdio: 'inherit', env }),
-  spawn(process.execPath, [next, dev ? 'dev' : 'start', '-p', webPort, '-H', process.env.WEB_HOST || '127.0.0.1'], { cwd: join(root, 'apps/web'), stdio: 'inherit', env }),
-];
+const children = [];
 let stopping = false;
 const stop = (code = 0) => { if (stopping) return; stopping = true; children.forEach((c) => c.kill('SIGTERM')); setTimeout(() => process.exit(code), 1500); };
-children.forEach((c) => c.on('exit', (code) => stop(code ?? 0)));
+const start = (args, app) => { const c = spawn(process.execPath, args, { cwd: join(root, app), stdio: 'inherit', env }); children.push(c); c.on('exit', (code) => stop(code ?? 0)); };
+const startWeb = () => start([next, dev ? 'dev' : 'start', '-p', webPort, '-H', process.env.WEB_HOST || '127.0.0.1'], 'apps/web');
+start(['dist/main.js'], 'apps/api');
+if (!online) startWeb();
 process.on('SIGINT', () => stop()); process.on('SIGTERM', () => stop());
 
 for (let i = 0; i < 120 && !stopping; i++) { try { if ((await fetch(`http://127.0.0.1:${apiPort}/api/health`)).ok) break; } catch { /* still starting */ } await new Promise((r) => setTimeout(r, 500)); }
+if (online && !stopping) startWeb();
 if (!stopping) { console.log(`\n  Ready: ${url}\n  Press Ctrl+C to stop.\n`); if (process.argv.includes('--open')) spawn(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open', [url], { stdio: 'ignore' }).on('error', () => {}); }
